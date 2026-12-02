@@ -91,3 +91,6 @@ secrets.json
 deploy/certs/*.crt
 deploy/certs/*.key
 !deploy/certs/.gitkeep
+
+# Local code-intelligence index (codegraph), never commit
+.codegraph/
