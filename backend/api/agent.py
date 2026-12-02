@@ -28,7 +28,11 @@ async def _owned_session(session_id: str, user_id: int) -> Dict[str, Any]:
 # ---- Request/Response Models ----
 
 class AgentTaskRequest(BaseModel):
-    target: str = Field(..., description="Target URL, IP, file path, or repository")
+    target: str = Field(
+        ...,
+        max_length=2048,
+        description="Target URL, IP, file path, or repository",
+    )
     task_type: Literal["web_scan", "code_audit", "threat_intel", "comprehensive"] = Field(
         default="web_scan",
         description="web_scan | code_audit | threat_intel | comprehensive",

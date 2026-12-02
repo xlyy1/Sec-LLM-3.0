@@ -16,7 +16,7 @@ from agents.state import AgentState, AgentTask
 from agents.evidence_flow import attach_evidence
 from agents.reporting import annotate_finding
 from agents.planner import plan_with_retry, revise_failed_step
-from agents.policy import parse_plan, planning_messages, policy_for, report_messages
+from agents.policy import parse_plan, planning_messages, policy_for, report_messages, tools_for_task
 from core.safety.scope import ScopeError, build_scope
 from dataclasses import asdict
 from agents.supervisor import run_multi_agent
@@ -279,8 +279,15 @@ async def planner_node(state: AgentState) -> AgentState:
     state["phase"] = "planning"
     policy = policy_for(state)
     state["policy"] = asdict(policy)
-    tools = get_all_tools()
-    messages = planning_messages(state, tools, policy, settings.AGENT_MAX_STEPS)
+    tools = tools_for_task(get_all_tools(), state.get("task_type", "web_scan"))
+    _prompt_chars = sum(
+        len(m.get("content", ""))
+        for m in planning_messages(state, tools, policy, settings.AGENT_MAX_STEPS)
+    )
+    state["logs"].append(
+        f"[CTX] planning_prompt≈{_prompt_chars // 3} tokens, tools={len(tools)}, "
+        f"task_type={state.get('task_type')}"
+    )
 
     try:
         plan, meta = await plan_with_retry(
@@ -606,9 +613,15 @@ async def reflect_node(state: AgentState) -> AgentState:
     )
 
     try:
+        available_tools = get_all_tools()
+        scoped_tools = tools_for_task(available_tools, state.get("task_type", "web_scan"))
+        # 计划可能产生于全量目录（旧会话、动态注册的工具）。失败步骤不在裁剪目录里时
+        # 回退全量，否则修复提案必然过不了 parse_plan，重规划等于白跑。
+        if failed_step.get("tool") not in scoped_tools:
+            scoped_tools = available_tools
         proposal = await revise_failed_step(
             task=state,
-            tools=get_all_tools(),
+            tools=scoped_tools,
             failed_step=failed_step,
             error=error_line or failed_step.get("error_class", "unknown"),
             context=context,

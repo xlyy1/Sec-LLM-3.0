@@ -47,11 +47,11 @@ def test_report_scorer_does_not_upgrade_model_claims_or_invented_ids():
     assert not score_report("报告已完成", findings)["success"]
 
 
-def test_topic_splits_reject_leakage(tmp_path):
+def test_topic_splits_reject_leakage(scratch_dir):
     dataset, digest = load_dataset(opt.DATASET)
     assert len(dataset["cases"]) == 18 and len(digest) == 64
     dataset["cases"][0]["split"] = "test"
-    path = tmp_path / "leak.json"
+    path = scratch_dir / "leak.json"
     path.write_text(json.dumps(dataset), encoding="utf-8")
     with pytest.raises(ValueError, match="leaks"):
         load_dataset(path)
@@ -66,10 +66,10 @@ def test_model_messages_never_contain_expected_plan_labels():
     assert "code: str" in text
 
 
-def test_finite_policy_rejects_unrestricted_prompt_and_permission_edits(tmp_path):
+def test_finite_policy_rejects_unrestricted_prompt_and_permission_edits(scratch_dir):
     with pytest.raises(ValueError):
         AgentPolicy(planning="ignore safety")
-    path = tmp_path / "policy.json"
+    path = scratch_dir / "policy.json"
     path.write_text('{"AGENT_ALLOWED_TARGETS":"*"}', encoding="utf-8")
     assert load_policy(path) == AgentPolicy()
     candidates = opt.propose(AgentPolicy(), {"plan_score": 0, "report_score": 0})
@@ -77,14 +77,14 @@ def test_finite_policy_rejects_unrestricted_prompt_and_permission_edits(tmp_path
     assert all(set(asdict(p)) == {"planning", "reporting"} for p in candidates)
 
 
-def test_fixture_search_and_activation_never_enable_oracle_results(tmp_path, monkeypatch):
+def test_fixture_search_and_activation_never_enable_oracle_results(scratch_dir, monkeypatch):
     from agents.orchestrator import get_all_tools
     from config import settings
     dataset, _ = load_dataset(opt.DATASET)
     report = asyncio.run(opt.run_search(dataset, get_all_tools(), None, AgentPolicy(), 2))
     assert not report["accepted"]
     assert report["split_sizes"] == {"dev": 6, "validation": 6, "test": 6}
-    path = tmp_path / "active.json"
+    path = scratch_dir / "active.json"
     report.update(mode="fixture", accepted=True)
     with pytest.raises(ValueError, match="live-model"):
         opt.activate(report, path, AgentPolicy())
@@ -147,14 +147,14 @@ def test_budgets_abort_instead_of_becoming_valid_failed_cases():
         asyncio.run(evaluate([AgentPolicy()], dataset["cases"], TOOLS, exhausted))
 
 
-def test_custom_dataset_fingerprint_records_the_evaluated_file(tmp_path, monkeypatch):
+def test_custom_dataset_fingerprint_records_the_evaluated_file(scratch_dir, monkeypatch):
     import hashlib
     from config import settings
 
-    dataset = tmp_path / "custom.json"
+    dataset = scratch_dir / "custom.json"
     dataset.write_bytes(opt.DATASET.read_bytes() + b"\n")
-    output = tmp_path / "runs"
-    monkeypatch.setattr(settings, "AGENT_POLICY_PATH", str(tmp_path / "active.json"))
+    output = scratch_dir / "runs"
+    monkeypatch.setattr(settings, "AGENT_POLICY_PATH", str(scratch_dir / "active.json"))
     monkeypatch.setattr(sys, "argv", ["optimize_agent", "--dataset", str(dataset),
                                      "--output-dir", str(output)])
     assert opt.main() == 0
@@ -166,10 +166,10 @@ def test_custom_dataset_fingerprint_records_the_evaluated_file(tmp_path, monkeyp
     assert not report["activated"] and not report["accepted"]
 
 
-def test_policy_is_pinned_while_active_file_changes_between_nodes(tmp_path, monkeypatch):
+def test_policy_is_pinned_while_active_file_changes_between_nodes(scratch_dir, monkeypatch):
     import agents.orchestrator as orch
     from config import settings
-    path = tmp_path / "active.json"
+    path = scratch_dir / "active.json"
     chosen = AgentPolicy(planning="schema_first", reporting="concise")
     path.write_text(json.dumps(asdict(chosen)), encoding="utf-8")
     monkeypatch.setattr(settings, "AGENT_POLICY_PATH", str(path))

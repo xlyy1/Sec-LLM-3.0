@@ -90,6 +90,8 @@ class Settings(BaseSettings):
     SANDBOX_RUNNER_URL: str = ""
     SANDBOX_RUNNER_TOKEN: str = ""
     AGENT_MAX_STEPS: int = 20
+    # 按 task_type 裁剪规划用的工具目录（false = 始终喂全量，便于排查）
+    AGENT_CATALOG_FILTER: bool = True
     AGENT_STEP_TIMEOUT_SECONDS: int = 300
     # 规划校验失败时的重试次数（0 表示不重试）
     AGENT_PLAN_RETRIES: int = 1

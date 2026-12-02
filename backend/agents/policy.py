@@ -7,6 +7,7 @@ import logging
 from pathlib import Path
 
 from core.safety.prompt_injection import wrap_untrusted_data
+from config import settings
 
 ACTIVE_POLICY = Path(__file__).resolve().parents[1] / "data" / "agent_optimization" / "active.json"
 
@@ -58,12 +59,48 @@ def policy_for(state):
     return AgentPolicy(**state["policy"]) if "policy" in state else load_policy()
 
 
+# 任务类型 -> 工具名前缀/名。comprehensive 不参与裁剪（全量）。
+CATALOG_BY_TASK: dict[str, tuple[str, ...]] = {
+    "web_scan": (
+        "browser_",
+        "sqli_probe",
+        "lfi_probe",
+        "ssrf_probe",
+        "api_discovery",
+    ),
+    "code_audit": ("code_auditor", "read_source", "rule_generator"),
+    "threat_intel": ("threat_intel_", "cve_match", "phishing_analyzer"),
+}
+
+
+def tools_for_task(tools: dict, task_type: str) -> dict:
+    """按任务类型裁剪工具目录。
+
+    三条安全阀，缺一不可：
+    1. comprehensive / 未知类型 -> 全量；
+    2. 裁剪后为空 -> 全量（保护测试 fixture 与自定义工具集）；
+    3. 关闭开关 -> 全量。
+    """
+    if not settings.AGENT_CATALOG_FILTER:
+        return tools
+    patterns = CATALOG_BY_TASK.get(task_type)
+    if not patterns:
+        return tools
+    picked = {
+        name: info
+        for name, info in tools.items()
+        if any(name == p or name.startswith(p) for p in patterns)
+    }
+    return picked or tools
+
+
 def planning_messages(task, tools, policy, max_steps):
     catalog = "\n".join(f"- {name}{inspect.signature(info['func'])}: {info['description']}"
                         for name, info in sorted(tools.items()))
     task_block, _ = wrap_untrusted_data(
         "agent_task",
         {"task": task["task"], "target": task["target"], "task_type": task["task_type"]},
+        max_chars=4000,
     )
     prompt = (
         "You are a senior security testing lead. Generate a step-by-step plan as a JSON array.\n\n"
